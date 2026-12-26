@@ -1594,8 +1594,8 @@ def validate_control_row(row: dict) -> List[str]:
     mode = str(row.get("write_mode") or "merge").strip().lower()
     if mode not in WRITE_MODES:
         errs.append("write_mode must be merge or append")
-    elif mode == "append" and lt not in ("ct", "full"):
-        errs.append(f"write_mode append supports load_type ct and full, not {lt}")
+    elif mode == "append" and lt not in ("ct", "cdc", "full"):
+        errs.append(f"write_mode append supports load_type ct, cdc and full, not {lt}")
     errs += client_attrs_errors(row.get("client_attrs"), row.get("select_list"))
     return errs
 

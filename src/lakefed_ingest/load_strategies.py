@@ -14,8 +14,8 @@ full       Reload the whole table every cycle (data-only atomic replace;  NULL (
            partitioned tables use the staged swap). No PK required
 cursor     High-watermark column (SQL Server; placeholder elsewhere): seed,  JSON {col, type, value}
            then (position, hi] reads upsert-MERGEd by PK; no deletes
-cdc        PLACEHOLDER — log-based CDC (e.g. SQL Server CDC, Postgres     engine LSN / SCN (text)
-           logical decoding, Oracle LogMiner, MySQL binlog)
+cdc        SQL Server CDC (capture instance): seed, then all-changes       LSN (0x + 20 hex digits)
+           reads MERGEd by PK, or appended; placeholder for other engines
 =========  ============================================================  ==========================
 
 ``supported(src_type, load_type)`` is the support matrix the planner enforces: a control row whose
@@ -106,36 +106,41 @@ class CursorStrategy(LoadStrategy):
 
 
 class CdcStrategy(LoadStrategy):
-    """PLACEHOLDER — log-based CDC (inserts, updates AND deletes from the engine's change log).
-    Contract for the implementation:
+    """Log-based CDC: inserts, updates AND deletes from the engine's change log. Implemented for SQL Server in
+    ``cdc_engine`` (a capture instance's all-changes function); other engines are placeholders.
 
-    * control: ``cdc_capture_instance`` (SQL Server CDC capture instance / Postgres slot+publication /
-      Oracle or MySQL equivalent) and ``primary_key``;
-    * seed at a consistent log position (captured BEFORE the seed), checkpoint position = that LSN/SCN
-      encoded as text;
-    * each cycle: read changes in (position, current] — one source read — MERGE I/U/D by PK keeping
-      the LAST change per key, advance position only after the MERGE commits;
-    * a position older than the log's retention -> reseed (same contract as CT's retention guard).
+    * control: ``cdc_capture_instance`` (SQL Server CDC capture instance), and ``primary_key`` in merge mode (append
+      mode takes a keyless table: its updates carry their row before, operation B);
+    * seed at a consistent log position (``sys.fn_cdc_get_max_lsn()`` captured BEFORE the seed), checkpoint position
+      = that LSN as text;
+    * each cycle: read changes in (position, current] — one source read — MERGE I/U/D by PK keeping the LAST change
+      per key, or append them all; advance the position only after the write commits;
+    * a position below the capture instance's min LSN (CDC cleanup passed it) -> reseed (CT's retention guard).
     """
 
     name = CDC
-    requires_pk = True
+    requires_pk = False      # merge mode needs one: planner.config_error says so
+    implemented = True
 
-    def load(self, *_, **__):
-        raise NotImplementedError("load_type 'cdc' is not implemented yet")
+    def encode_position(self, value):
+        return value
+
+    def decode_position(self, text):
+        import cdc_engine
+        return cdc_engine.decode_position(text)
 
 
 _STRATEGIES = {s.name: s for s in (CtStrategy(), FullStrategy(), CursorStrategy(), CdcStrategy())}
 
 # (src_type, load_type) pairs that run today. CT is SQL Server-only by definition; FULL works for
 # every adapter; CURSOR is SQL Server-only for now. PLACEHOLDER pairs are planned (clear "not
-# implemented yet" error); anything else is "not supported". CDC is a placeholder everywhere.
+# implemented yet" error); anything else is "not supported". CDC is SQL Server-only for now.
 SUPPORT = {
-    (sa.SQLSERVER, CT), (sa.SQLSERVER, FULL), (sa.SQLSERVER, CURSOR),
+    (sa.SQLSERVER, CT), (sa.SQLSERVER, FULL), (sa.SQLSERVER, CURSOR), (sa.SQLSERVER, CDC),
     (sa.ORACLE, FULL), (sa.POSTGRESQL, FULL), (sa.MYSQL, FULL),
 }
 PLACEHOLDER = {(sa.ORACLE, CURSOR), (sa.POSTGRESQL, CURSOR), (sa.MYSQL, CURSOR)} | {
-    (st, CDC) for st in sa.SRC_TYPES}
+    (st, CDC) for st in sa.SRC_TYPES if st != sa.SQLSERVER}
 
 
 def get_strategy(load_type: Optional[str]) -> LoadStrategy:

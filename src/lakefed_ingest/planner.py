@@ -27,6 +27,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Optional, Callable, Dict, Iterable, List, Tuple
 
+import cdc_engine
 import ct_engine
 import cursor_engine
 import error_codes
@@ -49,8 +50,12 @@ def position_from(plan: dict):
     route, cp = plan["route"], plan.get("cp")
     if route == "cursor":
         return plan["position"]["value"]
-    if route in ("full", "cursor_seed"):
+    if route == "cdc":
+        return plan["position"]
+    if route in ("full", "cursor_seed", "cdc_seed"):
         return None
+    if route == "cdc_pending":
+        return (cp or {}).get("position")
     if cp is None:
         return 0
     if (cp.get("strategy") or ls.CT) != ls.CT:
@@ -105,6 +110,15 @@ def config_error(cfg: dict, mixed_sinks=frozenset(), snapshot_isolation: bool = 
             return f"load_type {cfg.get('load_type') or 'ct'} needs a primary_key (it MERGEs by it)"
     except ValueError:
         pass   # an unknown load_type is reported by unsupported_reason
+    if ss.strategy_name(cfg) == ls.CDC and ls.supported(cfg.get("src_type"), ls.CDC):
+        if not str(cfg.get("cdc_capture_instance") or "").strip():
+            return "load_type cdc needs cdc_capture_instance (the table's SQL Server CDC capture instance)"
+        try:
+            if not ct_engine.is_append(cfg) and not ct_engine._split(cfg.get("primary_key")):
+                return ("load_type cdc in merge mode needs a primary_key (it MERGEs by it); "
+                        "write_mode append takes a keyless table")
+        except ValueError:
+            pass   # an invalid write_mode is reported below
     if ct_engine.uses_remote_query(cfg):
         if not cfg.get("src_connection"):
             return "use_remote_query reads through the Unity Catalog connection in src_connection, which is not set"
@@ -122,8 +136,8 @@ def config_error(cfg: dict, mixed_sinks=frozenset(), snapshot_isolation: bool = 
     if cid is not None and ct_engine.CLIENT_COLUMN in selected:
         return (f"select_list includes '{ct_engine.CLIENT_COLUMN}', which a consolidated sink (client_id set) "
                 "adds itself; remove it from select_list")
-    if append and ss.strategy_name(cfg) not in (ls.CT, ls.FULL):
-        return f"write_mode append supports load_type ct and full, not {ss.strategy_name(cfg)}"
+    if append and ss.strategy_name(cfg) not in (ls.CT, ls.FULL, ls.CDC):
+        return f"write_mode append supports load_type ct, cdc and full, not {ss.strategy_name(cfg)}"
     clash = [c for c in attrs + (list(ct_engine.APPEND_COLUMNS) if append else []) if c in selected]
     if clash:
         return (f"select_list includes {', '.join(clash)}, which the sink adds itself (client_attrs / "
@@ -213,8 +227,8 @@ def full_append_warning(configs: List[dict]) -> Optional[str]:
 
 def sink_checked_configs(configs: List[dict]) -> List[dict]:
     """The rows whose sink table must exist for them to continue (``route_tables`` reseeds a missing
-    one): the incremental strategies, ct and cursor. The sweep and the check list the sinks of these."""
-    return [c for c in configs if ss.strategy_name(c) in (ls.CT, ls.CURSOR)]
+    one): the incremental strategies, ct, cursor and cdc. The sweep and the check list the sinks of these."""
+    return [c for c in configs if ss.strategy_name(c) in (ls.CT, ls.CURSOR, ls.CDC)]
 
 
 def route_tables(configs: List[dict], checkpoints: Dict[int, dict], mixed_sinks=frozenset(),
@@ -249,6 +263,9 @@ def route_tables(configs: List[dict], checkpoints: Dict[int, dict], mixed_sinks=
             continue
         if ss.strategy_name(cfg) == ls.CURSOR:
             plans.append(_route_cursor(cfg, cp, reseed_on_new_columns, existing_sinks))
+            continue
+        if ss.strategy_name(cfg) == ls.CDC:
+            plans.append(_route_cdc(cfg, cp, reseed_on_new_columns, existing_sinks))
             continue
         # CT. A run stopped between an append and its checkpoint advance: find out first whether
         # the append committed (never bulk-advanced or re-read blind). Unless the row now points at
@@ -294,6 +311,28 @@ def _route_cursor(cfg: dict, cp: Optional[dict], reseed_on_new_columns: bool = T
     if added and reseed_on_new_columns:
         return {"cfg": cfg, "route": "schema_reseed", "cp": cp, "added": added}
     return {"cfg": cfg, "route": "cursor", "cp": cp, "position": pos}
+
+
+def _route_cdc(cfg: dict, cp: Optional[dict], reseed_on_new_columns: bool = True,
+               existing_sinks: Optional[set] = None) -> dict:
+    """CDC tables: an append whose commit is unknown first (cdc_pending: the worker asks the sink); seed when there's
+    no usable CDC checkpoint (none, phase seeding, another strategy's, or a position that isn't an LSN); reseed when
+    the row moved or select_list gained columns (unless ``reseed_on_new_columns`` is off); else a per-table read of
+    the changes after the checkpoint's LSN (``cdc_engine``)."""
+    if cp is not None and cp.get("pending_run_id") is not None and ct_engine.is_append(cfg):
+        moved = identity_change(cfg, cp) or sink_missing(cfg, existing_sinks)
+        return ({"cfg": cfg, "route": "reseed", "cp": cp, "reason": moved} if moved
+                else {"cfg": cfg, "route": "cdc_pending", "cp": cp})
+    pos = cdc_engine.decode_position(cp.get("position")) if cp else None
+    if cp is None or cp.get("phase") != ss.INCREMENTAL or (cp.get("strategy") or ls.CT) != ls.CDC or pos is None:
+        return {"cfg": cfg, "route": "cdc_seed", "cp": cp}
+    moved = identity_change(cfg, cp) or sink_missing(cfg, existing_sinks)
+    if moved:
+        return {"cfg": cfg, "route": "reseed", "cp": cp, "reason": moved}
+    added = ss.select_list_added_columns(cfg["select_list"], cp.get("select_list"))
+    if added and reseed_on_new_columns:
+        return {"cfg": cfg, "route": "schema_reseed", "cp": cp, "added": added}
+    return {"cfg": cfg, "route": "cdc", "cp": cp, "position": pos}
 
 
 def group_by_source(candidates) -> Dict[tuple, list]:
@@ -463,11 +502,13 @@ def retry_plan(plan: dict, cp: Optional[dict], run_id) -> dict:
         return dict(plan, cp=cp)
     if ss.strategy_name(cfg) == ls.CT and cp is not None and cp.get("pending_run_id") is not None:
         return {"cfg": cfg, "route": "pending", "cp": cp}
+    if ss.strategy_name(cfg) == ls.CDC and cp is not None and cp.get("pending_run_id") is not None:
+        return {"cfg": cfg, "route": "cdc_pending", "cp": cp}
     return dict(plan, cp=cp, verify_run_id=run_id)
 
 
 # ---- scale controls -----------------------------------------------------------------------------------
-SEED_ROUTES = ("seed", "cursor_seed")
+SEED_ROUTES = ("seed", "cursor_seed", "cdc_seed")
 
 
 def apply_seed_budget(plans: List[dict], max_seeds: int) -> Tuple[List[dict], List[dict]]:

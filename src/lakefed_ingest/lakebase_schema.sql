@@ -132,10 +132,13 @@ alter table lakefed_ingest.control add constraint valid_cursor_metadata check (
     load_type <> 'cursor'
     or (length(coalesce(cursor_column, '')) > 0 and length(coalesce(primary_key, '')) > 0)
 );
--- CDC tasks need a PK (I/U/D changes are MERGEd by PK).
+-- CDC tasks need their capture instance, and a PK in merge mode (I/U/D changes are MERGEd by PK); append takes a
+-- keyless table.
 alter table lakefed_ingest.control drop constraint if exists valid_cdc_metadata;
 alter table lakefed_ingest.control add constraint valid_cdc_metadata check (
-    load_type <> 'cdc' or length(coalesce(primary_key, '')) > 0
+    load_type <> 'cdc'
+    or (length(coalesce(cdc_capture_instance, '')) > 0
+        and (length(coalesce(primary_key, '')) > 0 or write_mode = 'append'))
 );
 -- Partitioned seed needs a partition column and a positive partition size.
 alter table lakefed_ingest.control drop constraint if exists mt_valid_partitioning;
@@ -154,10 +157,10 @@ alter table lakefed_ingest.control add constraint valid_jdbc_options check (
     jdbc_options is null or jsonb_typeof(jdbc_options::jsonb) = 'object'
 );
 
--- Append is implemented for change tracking and full reloads.
+-- Append is implemented for change tracking, CDC and full reloads.
 alter table lakefed_ingest.control drop constraint if exists valid_write_mode;
 alter table lakefed_ingest.control add constraint valid_write_mode check (
-    write_mode in ('merge', 'append') and (write_mode = 'merge' or load_type in ('ct', 'full'))
+    write_mode in ('merge', 'append') and (write_mode = 'merge' or load_type in ('ct', 'cdc', 'full'))
 );
 -- client_attrs, when set, must be a JSON object.
 alter table lakefed_ingest.control drop constraint if exists valid_client_attrs;

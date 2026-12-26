@@ -278,7 +278,7 @@ def test_validate_remote_query_rows_need_the_connection_not_host_or_secret():
 
 def test_validate_write_mode_and_client_attrs():
     assert q.validate_control_row(_row(write_mode="append", client_attrs='{"tenant": "Acme", "n": 3}')) == []
-    assert "write_mode append supports load_type ct and full, not cursor" in q.validate_control_row(
+    assert "write_mode append supports load_type ct, cdc and full, not cursor" in q.validate_control_row(
         _row(write_mode="append", load_type="cursor", cursor_column="rv"))
     assert "write_mode must be merge or append" in q.validate_control_row(_row(write_mode="upsert"))
     errs = " | ".join(q.validate_control_row(_row(client_attrs='{"__x": 1, "v": 2, "ok": [1]}')))

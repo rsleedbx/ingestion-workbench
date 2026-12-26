@@ -635,6 +635,12 @@ def _lit(value, dtype: Optional[str] = None):
     return col.cast(dtype) if dtype else col
 
 
+def version_type(cfg: dict) -> str:
+    """The type of an append sink's ``__change_version``: a CT version is a BIGINT; a CDC change's is a
+    DECIMAL(38,0) (an LSN is 80 bits; ``cdc_engine``)."""
+    return "decimal(38,0)" if str(cfg.get("load_type") or "").strip().lower() == "cdc" else "bigint"
+
+
 def append_meta(cfg: dict, run_id=None, version=None, changes: bool = False) -> list:
     """An append write's APPEND_COLUMNS for ``_tag`` (empty in merge mode). A change read returns
     the operation and version itself (``ct_projection``); anything else is a snapshot: operation 'S'
@@ -644,7 +650,7 @@ def append_meta(cfg: dict, run_id=None, version=None, changes: bool = False) -> 
     if changes:
         head = [OP_COLUMN, VERSION_COLUMN]
     else:
-        head = [_lit(SNAPSHOT_OP, "string").alias(OP_COLUMN), _lit(version, "bigint").alias(VERSION_COLUMN)]
+        head = [_lit(SNAPSHOT_OP, "string").alias(OP_COLUMN), _lit(version, version_type(cfg)).alias(VERSION_COLUMN)]
     return head + [_lit(datetime.datetime.now(datetime.timezone.utc), "timestamp").alias(EXTRACTED_AT_COLUMN),
                    _lit(run_id, "bigint").alias(RUN_ID_COLUMN)]
 

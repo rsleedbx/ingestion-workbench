@@ -15,7 +15,7 @@ def test_registry_and_default():
 
 def test_support_matrix():
     assert ls.support_matrix() == {
-        "sqlserver":  {"ct": "yes", "cdc": "placeholder", "cursor": "yes",         "full": "yes"},
+        "sqlserver":  {"ct": "yes", "cdc": "yes",         "cursor": "yes",         "full": "yes"},
         "oracle":     {"ct": "no",  "cdc": "placeholder", "cursor": "placeholder", "full": "yes"},
         "postgresql": {"ct": "no",  "cdc": "placeholder", "cursor": "placeholder", "full": "yes"},
         "mysql":      {"ct": "no",  "cdc": "placeholder", "cursor": "placeholder", "full": "yes"},
@@ -43,14 +43,14 @@ def test_ct_position_round_trip():
 
 def test_pk_requirements():
     assert ls.get_strategy("ct").requires_pk and ls.get_strategy("cursor").requires_pk
-    assert ls.get_strategy("cdc").requires_pk and not ls.get_strategy("full").requires_pk
+    # cdc MERGEs by its key only in merge mode (planner.config_error); append takes a keyless table
+    assert not ls.get_strategy("cdc").requires_pk and not ls.get_strategy("full").requires_pk
 
 
-def test_placeholders_raise_not_implemented():
-    s = ls.get_strategy("cdc")
-    assert not s.implemented and "PLACEHOLDER" in type(s).__doc__
-    with pytest.raises(NotImplementedError, match="'cdc' is not implemented"):
-        s.load(None, {}, "c.s.t")
+def test_cdc_is_sqlserver_only_with_placeholders_elsewhere():
+    assert ls.supported("sqlserver", "cdc") and ls.get_strategy("cdc").implemented
+    for st in ("oracle", "postgresql", "mysql"):
+        assert ls.unsupported_reason(st, "cdc") == f"load_type 'cdc' is not implemented yet (src_type '{st}')"
 
 
 def test_cursor_is_sqlserver_only_with_placeholders_elsewhere():

@@ -19,7 +19,7 @@ TARGET_SETTINGS = (("sink_catalog", "target catalog"), ("sink_schema", "target s
 # Settings the app no longer takes: a target name follows its naming rule alone. A request or file that still names one
 # (an older client, a saved request) is read and ignored, so it is neither refused nor written.
 RETIRED_SETTINGS = ("lowercase",)
-CHANGE_LOAD_TYPES = ("ct",)     # append mode is for ct and full only; cursor and cdc tables always merge
+CHANGE_LOAD_TYPES = ("ct",)     # the load types a new job may append; cdc append rows are added by hand for now
 IDENTITY_COLUMN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 # The client_id of a job's shared rows when its settings don't say: the database name alone, as every job had before
 # new jobs built theirs from the server too (new_job.py).

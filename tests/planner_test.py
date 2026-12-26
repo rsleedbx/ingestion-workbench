@@ -148,7 +148,7 @@ def test_route_tables_mixed_strategies_and_sources():
         dict(_cfg(3, "svc", "EMP"), src_type="oracle", load_type="full"),     # oracle full
         dict(_cfg(4, "d1", "c"), src_type="postgresql", load_type="ct"),      # ct on postgres: no
         dict(_cfg(5, "d1", "d"), src_type="mysql", load_type="cursor"),       # placeholder (mysql)
-        dict(_cfg(6, "d1", "e"), load_type="cdc"),                             # placeholder
+        dict(_cfg(6, "d1", "e"), src_type="oracle", load_type="cdc"),          # placeholder (oracle)
         dict(_cfg(7, "d1", "f"), src_type="db2", load_type="full"),            # unknown adapter
         _cfg(8, "d1", "g"),                                                   # ct, incremental phase
     ]
@@ -373,7 +373,7 @@ def test_append_config_errors():
     ok = dict(_cfg(1, "d1", "a"), write_mode="append", client_attrs='{"tenant_name": "x"}')
     assert planner.config_error(ok) is None and planner.config_error(dict(ok, load_type="full")) is None
     cursor = dict(ok, load_type="cursor", cursor_column="v")
-    assert "supports load_type ct and full" in planner.config_error(cursor)
+    assert "supports load_type ct, cdc and full" in planner.config_error(cursor)
     assert "invalid write_mode" in planner.config_error(dict(ok, write_mode="upsert"))
     assert "invalid client_attrs column" in planner.config_error(dict(ok, client_attrs='{"__x": 1}'))
     clash = planner.config_error(dict(ok, select_list="id, Tenant_Name"))

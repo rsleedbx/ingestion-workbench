@@ -153,7 +153,7 @@ def split_sql_statements(ddl: str) -> List[str]:
 #   19 = discovered_table.can_read (whether the connection's login could read the table when it was discovered)
 #   20 = ingest_event.read_parts and split_basis (how a load split into parts, and why, for the run page)
 #   21 = ingest_event.error_code and error_params (the stable code of a failure and its named values)
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 # Advisory lock that serializes migrations (the setup job and ingestion runs of any collection): two
 # int keys, so it can't collide with a collection's one-key lock whatever the collection is named,
 # and a class of its own (not SOURCE_LOCK_CLASS).

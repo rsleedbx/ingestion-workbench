@@ -711,6 +711,7 @@ SCHEMA_FINGERPRINTS = {
     19: "c24af0b4010030adf016e1d25abc246c477e5f00b895894754a1f74dc223769e",
     20: "6d6562b573cbe95d9c8f79a5b0cc62f46ca9c442d16ccd672f0660ce4d5462b0",
     21: "c65a6f8567fb14e87ec3544116e1712fa1c778c24232d3321782ac26a31812bc",
+    22: "db5c501ecf56ab8f116de6900c9d5972d63fb5f988a85a2a7aafbaa25fe62c6d",
 }
 
 
@@ -1325,7 +1326,7 @@ def test_ddl_write_mode_client_attrs_and_pending_columns():
     assert "write_mode" in ss.CONTROL_COLUMNS and "client_attrs" in ss.CONTROL_COLUMNS
     con = _DDL[_DDL.index("add constraint valid_write_mode"):]
     con = con[:con.index(";")]
-    assert "write_mode in ('merge', 'append')" in con and "load_type in ('ct', 'full')" in con
+    assert "write_mode in ('merge', 'append')" in con and "load_type in ('ct', 'cdc', 'full')" in con
     assert "jsonb_typeof(client_attrs::jsonb) = 'object'" in _DDL
     assert "checkpoint add column if not exists pending_position text" in _DDL
     assert "checkpoint add column if not exists pending_run_id bigint" in _DDL
