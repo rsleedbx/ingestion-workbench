@@ -91,8 +91,8 @@ def test_every_create_paths_server_rows_have_the_same_fields():
 
 def test_the_selections_servers_are_counted_by_load_type_in_one_aggregate():
     sql = q.selected_servers_sql("discovery")
-    assert sql.count("count(*) filter (where") == 4 and "group by r.server" in sql
-    for name in ("load_ct", "load_cursor", "load_full", "load_unset"):
+    assert sql.count("count(*) filter (where") == 5 and "group by r.server" in sql
+    for name in ("load_ct", "load_cdc", "load_cursor", "load_full", "load_unset"):
         assert f"as {name}" in sql
 
 

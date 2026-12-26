@@ -132,13 +132,12 @@ alter table lakefed_ingest.control add constraint valid_cursor_metadata check (
     load_type <> 'cursor'
     or (length(coalesce(cursor_column, '')) > 0 and length(coalesce(primary_key, '')) > 0)
 );
--- CDC tasks need their capture instance, and a PK in merge mode (I/U/D changes are MERGEd by PK); append takes a
--- keyless table.
+-- CDC tasks need a PK in merge mode (I/U/D changes are MERGEd by PK); append takes a keyless table. Only loosened
+-- from the PK-only form, so rows valid before stay valid when it's re-declared. The capture instance is checked by
+-- the planner (planner.py), not here: earlier cdc placeholder rows may not have one.
 alter table lakefed_ingest.control drop constraint if exists valid_cdc_metadata;
 alter table lakefed_ingest.control add constraint valid_cdc_metadata check (
-    load_type <> 'cdc'
-    or (length(coalesce(cdc_capture_instance, '')) > 0
-        and (length(coalesce(primary_key, '')) > 0 or write_mode = 'append'))
+    load_type <> 'cdc' or length(coalesce(primary_key, '')) > 0 or write_mode = 'append'
 );
 -- Partitioned seed needs a partition column and a positive partition size.
 alter table lakefed_ingest.control drop constraint if exists mt_valid_partitioning;

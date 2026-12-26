@@ -20,6 +20,7 @@ import queries as q
 import table_removal
 
 LOAD_TYPES = ("ct", "cursor", "full")
+COUNTED_LOAD_TYPES = ("ct", "cdc", "cursor", "full")   # what a selection can hold: cdc rows are added by hand, not as a job default
 DEFAULT_GROUPS_PER_SERVER = 4
 MERGED_SHOWN = 20             # the targets whose change-tracked tables merge that a preview lists
 # A whole server at once: the 100 lab databases of 1,000 tables each, with room to spare. Import CSV keeps its own
@@ -468,8 +469,11 @@ def plan(job_name: str, text: str, given: dict, groups_per_server: Optional[int]
         identity = {name: js.render(template, row) for name, template in settings["identity"].items()}
         identity.update(file_attrs)                                                           # the file's own values win
         row["client_attrs"] = json.dumps(identity) if identity else None
+        # A new job's lines take LOAD_TYPES only (cdc rows are added by hand), so the job's load_type message stands
+        # for the control row's wider one.
         problems += [e for e in q.validate_control_row({**row, **previewed_target})
-                     if e not in problems and not (shared and e.startswith("client_id "))]
+                     if e not in problems and not (shared and e.startswith("client_id "))
+                     and not (e.startswith("load_type must be one of") and row.get("load_type") not in LOAD_TYPES)]
         if taken_groups and row["task_collection"] in taken_groups:
             problems.append(f"group {row['task_collection']} is already in use: give the job another name")
         sink = ".".join(str(row.get(k) or "").lower() for k, _ in js.TARGET_SETTINGS)

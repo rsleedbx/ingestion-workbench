@@ -175,6 +175,31 @@ def test_plan_edit_reseed_reasons_and_notes():
     assert p["reseed"] is None and p["changes"]          # full reloads every run: no reseed needed
 
 
+
+def test_validate_control_row_cdc():
+    cdc = _row(load_type="cdc", cdc_capture_instance="dbo_t")
+    assert "cdc" in q.LOAD_TYPES and q.validate_control_row(cdc) == []
+    assert "cdc_capture_instance is required for load_type cdc" in q.validate_control_row(_row(load_type="cdc"))
+    keyless = dict(cdc, primary_key="")
+    assert any("primary_key is required for load_type cdc" in e for e in q.validate_control_row(keyless))
+    assert q.validate_control_row(dict(keyless, write_mode="append")) == []      # append takes a keyless table
+    assert "load_type cdc is only supported for src_type sqlserver" in q.validate_control_row(dict(cdc, src_type="oracle"))
+    assert "cdc_capture_instance" in q.CONTROL_INSERT_COLUMNS and "cdc_capture_instance" in q.CONTROL_EDIT_COLUMNS
+
+
+def test_plan_edit_reseeds_a_cdc_row_like_the_other_incremental_loads():
+    cdc = dict(ROW, load_type="cdc", cdc_capture_instance="dbo_t")
+    (p,) = q.plan_edit([cdc], {"sink_table": "t2"}, bulk=False)
+    assert p["errors"] == [] and p["reseed"] == "sink_changed"
+    (p,) = q.plan_edit([cdc], {"cdc_capture_instance": "dbo_t_v2"}, bulk=False)
+    assert p["errors"] == [] and p["reseed"] == "source_changed"
+
+
+def test_load_type_counts_count_cdc_rows():
+    assert "load_type = 'cdc') as cdc" in q._LOAD_TYPE_COUNTS
+    assert "not in ('ct', 'cdc', 'cursor', 'full')) as unset" in q._LOAD_TYPE_COUNTS
+    assert "as load_cdc" in q.selected_servers_sql("discovery")
+
 def test_plan_edit_says_a_full_reload_in_append_mode_adds_a_copy_every_run():
     full = dict(ROW, load_type="full", primary_key=None, write_mode="merge")
     (p,) = q.plan_edit([full], {"write_mode": "append", "sink_table": "t_log"}, bulk=False)

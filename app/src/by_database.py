@@ -255,7 +255,7 @@ def summary_of(job_name: str, servers: List[dict], default_load_type: str = "ct"
     out_servers = []
     for s in sorted(servers, key=lambda s: s["server"]):
         names = nj.group_names(job_name, s["server"], groups_of[s["server"]])
-        load_types = {load_type: int(s.get(f"load_{load_type}") or 0) for load_type in nj.LOAD_TYPES}
+        load_types = {load_type: int(s.get(f"load_{load_type}") or 0) for load_type in nj.COUNTED_LOAD_TYPES}
         load_types[default_load_type] = load_types.get(default_load_type, 0) + int(s.get("load_unset") or 0)
         out_servers.append({"server": s["server"], "databases": int(s["databases"]), "tables": int(s["tables"]),
                             "groups": names, "read_through": "JDBC" if ":" in s["server"] else "UC connection",

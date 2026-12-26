@@ -711,7 +711,7 @@ SCHEMA_FINGERPRINTS = {
     19: "c24af0b4010030adf016e1d25abc246c477e5f00b895894754a1f74dc223769e",
     20: "6d6562b573cbe95d9c8f79a5b0cc62f46ca9c442d16ccd672f0660ce4d5462b0",
     21: "c65a6f8567fb14e87ec3544116e1712fa1c778c24232d3321782ac26a31812bc",
-    22: "db5c501ecf56ab8f116de6900c9d5972d63fb5f988a85a2a7aafbaa25fe62c6d",
+    22: "40d1f4c19c5569615e5dc7aa1bd40bb9c13d858887c24237834c82cb6230d7f2",
 }
 
 
@@ -1319,6 +1319,15 @@ def test_checkpoint_advance_clears_a_pending_append_and_bulk_advance_skips_it():
     assert "pending_position = null, pending_run_id = null" in ss.upsert_checkpoint_sql()
     assert ss.bulk_advance_unchanged_sql().endswith("and pending_run_id is null")
 
+
+def test_ddl_cdc_constraint_only_loosens_the_pk_rule_so_its_re_declaration_cant_fail():
+    # Constraint re-declarations run on every upgrade against existing rows: valid_cdc_metadata may only accept more
+    # than the earlier "cdc needs a PK" form (here: append takes a keyless table). The capture instance is the
+    # planner's check, since earlier cdc placeholder rows have none.
+    con = _DDL[_DDL.index("add constraint valid_cdc_metadata"):]
+    con = " ".join(con[:con.index(";")].split())
+    assert "length(coalesce(primary_key, '')) > 0" in con and "write_mode = 'append'" in con
+    assert "cdc_capture_instance" not in con and " and " not in con
 
 def test_ddl_write_mode_client_attrs_and_pending_columns():
     assert "control add column if not exists write_mode text not null default 'merge'" in _DDL

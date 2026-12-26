@@ -37,7 +37,7 @@ def _row(i: int) -> dict:
 
 def test_a_batched_insert_takes_every_column_of_each_row_and_returns_each_rows_sink_key():
     sql = q.insert_controls_sql(3)
-    assert sql.count("%s") == 3 * len(q.CONTROL_INSERT_COLUMNS) == 75
+    assert sql.count("%s") == 3 * len(q.CONTROL_INSERT_COLUMNS) == 78
     assert sql.endswith("on conflict do nothing returning id, lower(sink_catalog), lower(sink_schema), "
                         "lower(sink_table), coalesce(client_id, '')")
     # The most parameters one statement carries stays well under Postgres' 65,535.

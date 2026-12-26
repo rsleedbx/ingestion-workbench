@@ -1469,13 +1469,13 @@ def log_reseed_sql() -> str:
 
 # ---- add a control row --------------------------------------------------------------------------
 
-LOAD_TYPES = ("ct", "cursor", "full")
+LOAD_TYPES = ("ct", "cdc", "cursor", "full")
 SRC_TYPES = ("sqlserver", "oracle", "postgresql", "mysql")
 CONTROL_INSERT_COLUMNS = (
     "task_collection", "src_type", "src_host", "src_port", "secret_key", "src_database", "src_schema",
     "src_table", "select_list", "primary_key", "load_type", "cursor_column", "sink_catalog",
     "sink_schema", "sink_table", "client_id", "load_partitioned", "partition_col", "partition_size_mb",
-    "freshness_sla_minutes", "src_connection", "use_remote_query", "write_mode", "client_attrs", "jdbc_options",
+    "freshness_sla_minutes", "src_connection", "use_remote_query", "write_mode", "client_attrs", "jdbc_options", "cdc_capture_instance",
 )
 WRITE_MODES = ("merge", "append")
 _ATTR_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")     # ct_engine.client_attrs
@@ -1556,8 +1556,14 @@ def validate_control_row(row: dict) -> List[str]:
         errs.append(f"primary_key is required for load_type {lt}")
     if lt == "cursor" and not str(row.get("cursor_column") or "").strip():
         errs.append("cursor_column is required for load_type cursor")
-    if lt in ("ct", "cursor") and row.get("src_type") != "sqlserver":
+    if lt in ("ct", "cdc", "cursor") and row.get("src_type") != "sqlserver":
         errs.append(f"load_type {lt} is only supported for src_type sqlserver")
+    if lt == "cdc":
+        if not str(row.get("cdc_capture_instance") or "").strip():
+            errs.append("cdc_capture_instance is required for load_type cdc")
+        if (not str(row.get("primary_key") or "").strip()
+                and str(row.get("write_mode") or "merge").strip().lower() != "append"):
+            errs.append("primary_key is required for load_type cdc in write_mode merge (append takes a keyless table)")
     if "*" in str(row.get("select_list") or ""):
         errs.append("select_list must list explicit columns (* isn't supported)")
     if row.get("load_partitioned") and (not row.get("partition_col") or row.get("partition_size_mb") in (None, "")):
@@ -2347,7 +2353,7 @@ CONTROL_EDIT_COLUMNS = (
     "src_database", "src_schema", "src_table", "select_list", "primary_key", "load_type", "cursor_column",
     "sink_catalog", "sink_schema", "sink_table", "client_id", "load_partitioned", "partition_col",
     "partition_size_mb", "jdbc_options", "freshness_sla_minutes", "src_connection", "use_remote_query",
-    "write_mode", "client_attrs",
+    "write_mode", "client_attrs", "cdc_capture_instance",
 )
 BULK_EDIT_FIELDS = ("task_collection", "task_enabled", "tier", "priority", "freshness_sla_minutes", "load_partitioned",
                     "partition_col", "partition_size_mb", "jdbc_options", "sink_catalog", "sink_schema",
@@ -2356,7 +2362,7 @@ RESEED_FIELDS = {
     "src_type": "source_changed", "src_host": "source_changed", "src_port": "source_changed",
     "src_database": "source_changed", "src_schema": "source_changed", "src_table": "source_changed",
     "sink_catalog": "sink_changed", "sink_schema": "sink_changed", "sink_table": "sink_changed",
-    "client_id": "sink_changed", "primary_key": "primary_key_changed",
+    "client_id": "sink_changed", "primary_key": "primary_key_changed", "cdc_capture_instance": "source_changed",
 }
 INT_FIELDS = {"src_port", "priority", "partition_size_mb", "freshness_sla_minutes"}
 BOOL_FIELDS = {"task_enabled", "load_partitioned", "use_remote_query"}
@@ -2431,7 +2437,7 @@ def plan_edit(rows: List[dict], changes: dict, bulk: bool) -> List[dict]:
                 merged[f] = v
         p["errors"] += validate_control_row(merged)
         lt = merged.get("load_type")
-        incremental = lt in ("ct", "cursor")
+        incremental = lt in ("ct", "cdc", "cursor")
         reasons = [RESEED_FIELDS[f] for f in p["changes"] if f in RESEED_FIELDS]
         if "src_connection" in p["changes"] and not merged.get("src_host"):
             reasons.append("source_changed")     # the connection is the source's host (state_store.source_identity)
@@ -3731,9 +3737,10 @@ def source_rows_sql(kind: str) -> str:
 
 
 _LOAD_TYPE_COUNTS = ("count(*) filter (where load_type = 'ct') as ct, "
+                     "count(*) filter (where load_type = 'cdc') as cdc, "
                      "count(*) filter (where load_type = 'cursor') as cursor, "
                      "count(*) filter (where load_type = 'full') as full, "
-                     "count(*) filter (where coalesce(load_type, '') not in ('ct', 'cursor', 'full')) as unset")
+                     "count(*) filter (where coalesce(load_type, '') not in ('ct', 'cdc', 'cursor', 'full')) as unset")
 _MATCHES = "position(lower(%s) in lower(r.src_database)) > 0"
 
 
@@ -3848,9 +3855,10 @@ def selected_servers_sql(kind: str) -> str:
     keys, table keys)."""
     return (f"select r.server, count(distinct lower(r.src_database)) as databases, count(*) as tables, "
             f"count(*) filter (where r.load_type = 'ct') as load_ct, "
+            f"count(*) filter (where r.load_type = 'cdc') as load_cdc, "
             f"count(*) filter (where r.load_type = 'cursor') as load_cursor, "
             f"count(*) filter (where r.load_type = 'full') as load_full, "
-            f"count(*) filter (where r.load_type is null or r.load_type not in ('ct', 'cursor', 'full')) as load_unset "
+            f"count(*) filter (where r.load_type is null or r.load_type not in ('ct', 'cdc', 'cursor', 'full')) as load_unset "
             f"from ({source_rows_sql(kind)}) r where {_SELECTED} group by r.server order by r.server")
 
 

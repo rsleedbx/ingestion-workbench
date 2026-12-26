@@ -34,7 +34,7 @@ comment on column lakefed_ingest.control.select_list is 'Comma-separated source 
 comment on column lakefed_ingest.control.use_remote_query is 'True when the table is read through the Unity Catalog connection in src_connection (remote_query), false for a Spark JDBC read with src_host and secret_key.';
 comment on column lakefed_ingest.control.ct_enabled is 'Informational for load type ct: whether Change Tracking was seen on the source table. The job checks the source itself.';
 comment on column lakefed_ingest.control.cursor_column is 'For load type cursor: the column whose value only grows (a rowversion, an identity or a modified date), read above the last high watermark.';
-comment on column lakefed_ingest.control.cdc_capture_instance is 'Reserved for the cdc load type, which is not built yet.';
+comment on column lakefed_ingest.control.cdc_capture_instance is 'load_type cdc: the SQL Server CDC capture instance of the table (cdc.change_tables.capture_instance), required by the planner for cdc rows.';
 comment on column lakefed_ingest.control.jdbc_options is 'Optional JSON object of extra Spark JDBC read options, for example fetchsize.';
 comment on column lakefed_ingest.control.source_instance_group is 'Optional label for the source server or instance, shown as instance_label in the monitoring rollups. Not used by ingestion.';
 comment on column lakefed_ingest.control.tier is 'Optional order within a run: tables run by tier, then priority, then id.';
