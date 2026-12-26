@@ -125,3 +125,29 @@ def test_the_bundles_default_log_level_is_a_level():
     bundle = (ROOT / "databricks.yml").read_text()
     default = re.search(r"^  log_level:\n    description: .*\n    default: (\w+)$", bundle, re.M).group(1)
     assert default in ("DEBUG", "INFO", "WARNING", "ERROR")
+
+
+def _job_params(path):
+    job = (ROOT / path).read_text()
+    passed = set(re.findall(r'^\s+([a-z_]+): "\{\{job\.parameters\.\1\}\}"', job, re.M))
+    declared = dict(re.findall(r"^\s+- name: ([a-z_]+)\n\s+default: (.*)$", job, re.M))
+    return job, passed, declared
+
+
+def test_the_serverless_ingest_job_matches_lakefed_ingest_with_no_cluster():
+    _, passed, declared = _job_params("resources/lakefed_ingest.yml")
+    job, s_passed, s_declared = _job_params("resources/lakefed_ingest_serverless.yml")
+    assert s_passed == passed
+    assert set(s_declared) == set(declared)
+    assert {k: v for k, v in s_declared.items() if k != "spark_conf"} == {k: v for k, v in declared.items() if k != "spark_conf"}
+    assert s_declared["spark_conf"] == '""'
+    assert "job_cluster" not in job and "new_cluster" not in job and "libraries:" not in job
+    assert "notebook_path: ../src/lakefed_ingest/ingest.ipynb" in job
+    assert re.search(r"environment_key: lakebase_client\n\s+notebook_task:", job)
+    assert '- "psycopg[binary]"' in job and '- "databricks-sdk==0.145.0"' in job
+
+
+def test_the_ingest_notebook_reads_the_cluster_id_safely_for_serverless():
+    code = _code()
+    assert 'cluster_id = _safe(lambda: spark.conf.get("spark.databricks.clusterUsageTags.clusterId"), "serverless")' in code
+    assert code.index("def _safe(") < code.index("cluster_id = _safe(")
